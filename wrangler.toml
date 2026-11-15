@@ -1,0 +1,8 @@
+name = "cider-app"
+pages_build_output_dir = "public"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cider"
+database_id = "ea007301-dd44-430f-9652-3d3e249b19eb"
