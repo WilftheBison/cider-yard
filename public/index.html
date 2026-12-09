@@ -113,6 +113,31 @@
   .lock button { margin-top: 12px; width: 100%; font: 700 17px var(--round); padding: 14px; border: 0; border-radius: 12px;
     background: var(--ink); color: var(--paper); }
   .lock .err { color: var(--warn); margin-top: 10px; min-height: 1.2em; }
+  .addbtn { width: 100%; margin: 14px 0 4px; padding: 14px; border: 0; border-radius: 12px; background: var(--ink);
+    color: var(--paper); font: 700 17px var(--round); }
+  .types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  .types button { border: 1px solid var(--line); background: var(--paper); border-radius: 12px; padding: 16px 8px;
+    font: 600 15px var(--round); color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .types button i { font-style: normal; font-size: 26px; line-height: 1; }
+  .form { margin-top: 12px; display: grid; gap: 12px; }
+  .form label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+  .form input, .form select { font: 17px -apple-system, system-ui, sans-serif; padding: 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink); width: 100%; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .amt { display: flex; gap: 8px; align-items: center; }
+  .amt span { font-size: 17px; color: var(--ink); text-transform: none; letter-spacing: 0; font-weight: 600; min-width: 34px; }
+  .amt button { border: 1px solid var(--line); background: var(--paper); border-radius: 10px; padding: 12px 14px; font-weight: 700; color: var(--ink); }
+  .hint { font-size: 14px; color: var(--muted); min-height: 1.3em; }
+  .hint.bad { color: var(--warn); font-weight: 600; }
+  .actions { display: flex; gap: 10px; }
+  .actions button { flex: 1; padding: 14px; border-radius: 12px; font: 700 17px var(--round); border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+  .actions button.go { background: var(--juice-deep); border-color: var(--juice-deep); color: #fff; }
+  .actions button:disabled { opacity: .45; }
+  .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
+    background: var(--ink); color: var(--paper); padding: 12px 20px; border-radius: 999px; font-weight: 600; opacity: 0;
+    transition: all .25s; z-index: 20; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+  .mv .add { color: var(--clean); }
   .msg { padding: 40px 0; text-align: center; color: var(--muted); }
 </style>
 </head>
@@ -134,6 +159,7 @@
 
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+<div class="toast" id="toast"></div>
 
 <script>
 const GROUPS = [
@@ -150,11 +176,14 @@ let yard = [], filter = 'all';
 const getKey = () => { try { return localStorage.getItem('yardKey') || ''; } catch { return ''; } };
 const setKey = k => { try { localStorage.setItem('yardKey', k); } catch {} };
 class Locked extends Error {}
-async function api(path) {
-  const r = await fetch(path, { headers: { 'X-Yard-Key': getKey() } });
+async function api(path, body) {
+  const opts = { headers: { 'X-Yard-Key': getKey() } };
+  if (body) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
   if (r.status === 401) throw new Locked();
-  if (!r.ok) throw new Error(r.status);
-  return r.json();
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ('Error ' + r.status));
+  return data;
 }
 function showLock(wrong) {
   document.getElementById('total').textContent = '';
@@ -224,18 +253,38 @@ function applyFilter() {
 const sheet = document.getElementById('sheet'), scrim = document.getElementById('scrim');
 function closeSheet() { sheet.classList.remove('open'); scrim.classList.remove('open'); }
 
+const TYPES = {
+  juice: { label: 'Apple juice', icon: '🍏', unit: 'L' },
+  water: { label: 'Water',       icon: '💧', unit: 'L' },
+  cider: { label: 'Cider from another tank', icon: '🔁', unit: 'L' },
+  sugar: { label: 'Sugar',       icon: '🧂', unit: 'kg' },
+  malic: { label: 'Malic acid',  icon: '🍋', unit: 'kg' },
+  so2:   { label: 'SO₂',         icon: '🧪', unit: 'ppm' },
+};
+const today = () => new Date().toISOString().slice(0, 10);
+function toast(msg) {
+  const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function sheetHeader(t) {
+  const pct = Math.min(100, t.volume_l / t.capacity_l * 100);
+  return `<div class="grab"></div><button class="close" aria-label="Close">×</button>
+    <h3>${esc(t.id)}</h3>
+    <div class="sub">${[t.batches[0]?.code, t.location, t.last_cleaned && 'Cleaned ' + fmtDate(t.last_cleaned), t.status].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</div>
+    <div class="meter"><div style="width:${pct}%"></div></div>
+    <div class="vol"><b>${L(t.volume_l)} L</b> of ${L(t.capacity_l)} L · ${L(t.capacity_l - t.volume_l)} L free</div>`;
+}
+
 async function openTank(id) {
   const t = yard.find(x => x.id === id);
-  const pct = Math.min(100, t.volume_l / t.capacity_l * 100);
-  sheet.innerHTML = `<div class="grab"></div><button class="close" aria-label="Close">×</button>
-    <h3>${esc(t.id)}</h3>
-    <div class="sub">${[t.location, t.last_cleaned && 'Cleaned ' + fmtDate(t.last_cleaned), t.status].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</div>
-    <div class="meter"><div style="width:${pct}%"></div></div>
-    <div class="vol"><b>${L(t.volume_l)} L</b> of ${L(t.capacity_l)} L · ${L(t.capacity_l - t.volume_l)} L free</div>
+  sheet.innerHTML = sheetHeader(t) + `
+    <button class="addbtn" id="addbtn">＋ Add to ${esc(t.id)}</button>
     ${t.notes ? `<div class="note">${esc(t.notes)}</div>` : ''}
     <div id="detail"><div class="msg">Loading history…</div></div>`;
   sheet.classList.add('open'); scrim.classList.add('open');
   sheet.querySelector('.close').onclick = closeSheet;
+  document.getElementById('addbtn').onclick = () => showTypes(t);
 
   try {
     const d = await api('/api/tank/' + encodeURIComponent(id));
@@ -255,20 +304,106 @@ async function openTank(id) {
           <div><span>pH</span>${b.ph ?? '—'}</div>
           <div><span>Acidity g/L</span>${b.acidity_gl ?? '—'}</div>
         </div>
-        ${ps.length ? `<div class="note">Blended from: ${ps.map(p => esc(p.code)).join(', ')}</div>` : ''}
+        ${ps.length ? `<div class="note">Made from: ${ps.map(p => esc(p.code)).join(', ')}</div>` : ''}
         ${b.notes ? `<div class="note">${esc(b.notes)}</div>` : ''}
         ${b.observations ? `<div class="note" style="color:var(--muted)">${esc(b.observations)}</div>` : ''}
       </div>`;
     }).join('') || '<div class="msg">No batches recorded in this tank.</div>';
     const code = Object.fromEntries(d.batches.map(b => [b.id, b.code]));
-    const moves = d.movements.map(m => `<div class="mv">
+    const events = [
+      ...d.movements.map(m => ({ date: m.date, seq: m.created_at || '', html: `<div class="mv">
         <span>${fmtDate(m.date)} · ${esc(code[m.batch_id])}<br><small style="color:var(--muted)">${esc(m.note || m.kind)}</small></span>
-        <b class="${m.volume_l > 0 ? 'in' : 'out'}">${m.volume_l > 0 ? '+' : '−'}${L(Math.abs(m.volume_l))} L</b></div>`).join('');
+        <b class="${m.volume_l > 0 ? 'in' : 'out'}">${m.volume_l > 0 ? '+' : '−'}${L(Math.abs(m.volume_l))} L</b></div>` })),
+      ...d.additions.map(a => ({ date: a.date, seq: a.created_at || '', html: `<div class="mv">
+        <span>${fmtDate(a.date)} · ${esc(code[a.batch_id])} · ${esc(TYPES[a.kind]?.label || a.kind)}<br>
+        <small style="color:var(--muted)">${esc([a.detail, a.note].filter(Boolean).join(' — '))}</small></span>
+        <b class="add">${a.amount} ${esc(a.unit)}</b></div>` })),
+    ].sort((a, b) => (b.date + b.seq).localeCompare(a.date + a.seq));
     document.getElementById('detail').innerHTML =
-      `<div class="lbl">Batches</div>${batchCards}` + (moves ? `<div class="lbl">Movements</div>${moves}` : '');
+      `<div class="lbl">Batches</div>${batchCards}` + (events.length ? `<div class="lbl">History</div>${events.map(e => e.html).join('')}` : '');
   } catch (e) {
+    if (e instanceof Locked) { closeSheet(); return showLock(true); }
     document.getElementById('detail').innerHTML = `<div class="msg">Couldn't load history.</div>`;
   }
+}
+
+function showTypes(t) {
+  sheet.innerHTML = sheetHeader(t) + `<div class="lbl">What are you adding to ${esc(t.id)}?</div>
+    <div class="types">${Object.entries(TYPES).map(([k, v]) =>
+      `<button data-k="${k}"><i>${v.icon}</i>${v.label}</button>`).join('')}</div>
+    <div class="actions" style="margin-top:14px"><button id="back">Cancel</button></div>`;
+  sheet.querySelector('.close').onclick = closeSheet;
+  document.getElementById('back').onclick = () => openTank(t.id);
+  sheet.querySelectorAll('.types button').forEach(b => b.onclick = () => showForm(t, b.dataset.k));
+}
+
+function showForm(t, type) {
+  const T = TYPES[type];
+  const sources = yard.filter(x => x.id !== t.id && x.volume_l > 0);
+  const isVol = T.unit === 'L';
+  sheet.innerHTML = sheetHeader(t) + `<div class="lbl">${T.icon} ${T.label} → ${esc(t.id)}</div>
+    <form class="form" id="addform" autocomplete="off">
+      ${type === 'cider' ? `<label>From tank
+        <select id="f-source"><option value="">Choose a tank…</option>${sources.map(x =>
+          `<option value="${esc(x.id)}">${esc(x.id)} — ${L(x.volume_l)} L${x.batches[0] ? ' · ' + esc(x.batches[0].code) : ''}</option>`).join('')}</select></label>` : ''}
+      <label>${type === 'so2' ? 'Dose' : 'Amount'}
+        <div class="amt"><input id="f-amount" type="number" inputmode="decimal" step="any" min="0">
+        <span>${T.unit}</span>${type === 'cider' ? '<button type="button" id="f-all">All</button>' : ''}</div></label>
+      ${type === 'juice' ? `<div class="row2"><label>Variety / orchard<input id="f-variety" placeholder="optional"></label>
+        <label>SG<input id="f-sg" type="number" inputmode="decimal" step="0.001" placeholder="e.g. 1.050"></label></div>` : ''}
+      <div class="row2"><label>Date<input id="f-date" type="date" value="${today()}"></label>
+        <label>Note<input id="f-note" placeholder="optional"></label></div>
+      <div class="hint" id="f-hint"></div>
+      <div class="actions"><button type="button" id="back">Back</button><button class="go" id="go" disabled>Add</button></div>
+    </form>`;
+  sheet.querySelector('.close').onclick = closeSheet;
+  document.getElementById('back').onclick = () => showTypes(t);
+  const $ = id => document.getElementById(id);
+  const amt = $('f-amount'), hint = $('f-hint'), go = $('go'), src = $('f-source');
+  const free = t.capacity_l - t.volume_l;
+
+  function update() {
+    const a = parseFloat(amt.value) || 0;
+    let msg = '', bad = false;
+    const s = src && yard.find(x => x.id === src.value);
+    if (isVol) {
+      if (!t.volume_l && type === 'water') { msg = `${t.id} is empty — add juice or cider first`; bad = true; }
+      else if (a > free) { msg = `Too much — ${t.id} only has ${L(free)} L free`; bad = true; }
+      else if (s && a > s.volume_l) { msg = `${s.id} only holds ${L(s.volume_l)} L`; bad = true; }
+      else if (a) msg = `${t.id} will hold ${L(t.volume_l + a)} L of ${L(t.capacity_l)} L` +
+        (type === 'cider' ? ` as a new batch${t.volume_l ? ` (with the ${L(t.volume_l)} L already in it)` : ''}` :
+         type === 'juice' && !t.volume_l ? ' as a new batch' : '');
+    } else {
+      if (!t.volume_l) { msg = `${t.id} is empty — nothing to add to`; bad = true; }
+      else if (a && type === 'so2') msg = `≈ ${(a * t.volume_l / 1000 / 0.576).toFixed(1)} g potassium metabisulphite for ${L(t.volume_l)} L`;
+      else if (a && type === 'malic') msg = `≈ ${(a * 1000 / t.volume_l).toFixed(1)} g/L`;
+      else if (a && type === 'sugar') msg = `≈ +${Math.round(a / t.volume_l * 385)} SG points`;
+    }
+    hint.textContent = msg; hint.classList.toggle('bad', bad);
+    go.disabled = bad || !a || (type === 'cider' && !s);
+  }
+  amt.oninput = update; if (src) src.onchange = update;
+  if ($('f-all')) $('f-all').onclick = () => {
+    const s = yard.find(x => x.id === src.value); if (!s) return;
+    amt.value = Math.min(s.volume_l, free); update();
+  };
+  update(); (src || amt).focus();
+
+  $('addform').onsubmit = async e => {
+    e.preventDefault(); go.disabled = true; go.textContent = 'Adding…';
+    const body = { type, amount: parseFloat(amt.value), date: $('f-date').value, note: $('f-note').value };
+    if (src) body.source = src.value;
+    if (type === 'juice') { body.variety = $('f-variety').value; body.sg = $('f-sg').value; }
+    try {
+      await api(`/api/tank/${encodeURIComponent(t.id)}/add`, body);
+      yard = await api('/api/yard'); render();
+      toast(`${T.label} added to ${t.id}`);
+      openTank(t.id);
+    } catch (err) {
+      if (err instanceof Locked) { closeSheet(); return showLock(true); }
+      hint.textContent = err.message; hint.classList.add('bad'); go.disabled = false; go.textContent = 'Add';
+    }
+  };
 }
 
 document.getElementById('yard').addEventListener('click', e => {

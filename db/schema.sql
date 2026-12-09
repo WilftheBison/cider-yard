@@ -54,3 +54,12 @@ CREATE VIEW IF NOT EXISTS batch_volumes AS
 
 -- App settings. yard_key_sha256 = SHA-256 of the device key (set directly in D1, never committed in plain text)
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+
+-- Things added to a batch that don't change its volume (sugar, malic acid, SO2)
+CREATE TABLE IF NOT EXISTS additions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, batch_id INTEGER NOT NULL REFERENCES batches(id),
+  kind TEXT NOT NULL, amount REAL NOT NULL, unit TEXT NOT NULL, detail TEXT, note TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_additions_batch ON additions(batch_id);
+-- movements.created_at added later: ALTER TABLE movements ADD COLUMN created_at TEXT;
