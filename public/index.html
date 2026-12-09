@@ -115,6 +115,12 @@
   .lock .err { color: var(--warn); margin-top: 10px; min-height: 1.2em; }
   .addbtn { width: 100%; margin: 14px 0 4px; padding: 14px; border: 0; border-radius: 12px; background: var(--ink);
     color: var(--paper); font: 700 17px var(--round); }
+  .btnrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .addbtn.edit { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
+  .form h5 { margin: 6px 0 0; font: 700 13px var(--round); text-transform: uppercase; letter-spacing: 1px; color: var(--ink); }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  .form textarea { font: 16px -apple-system, system-ui, sans-serif; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); width: 100%; min-height: 64px; resize: vertical; }
   .types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
   .types button { border: 1px solid var(--line); background: var(--paper); border-radius: 12px; padding: 16px 8px;
     font: 600 15px var(--round); color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -279,12 +285,13 @@ function sheetHeader(t) {
 async function openTank(id) {
   const t = yard.find(x => x.id === id);
   sheet.innerHTML = sheetHeader(t) + `
-    <button class="addbtn" id="addbtn">＋ Add to ${esc(t.id)}</button>
+    <div class="btnrow"><button class="addbtn" id="addbtn">＋ Add</button><button class="addbtn edit" id="editbtn">✎ Edit</button></div>
     ${t.notes ? `<div class="note">${esc(t.notes)}</div>` : ''}
     <div id="detail"><div class="msg">Loading history…</div></div>`;
   sheet.classList.add('open'); scrim.classList.add('open');
   sheet.querySelector('.close').onclick = closeSheet;
   document.getElementById('addbtn').onclick = () => showTypes(t);
+  document.getElementById('editbtn').onclick = () => showEdit(t);
 
   try {
     const d = await api('/api/tank/' + encodeURIComponent(id));
@@ -325,6 +332,92 @@ async function openTank(id) {
     if (e instanceof Locked) { closeSheet(); return showLock(true); }
     document.getElementById('detail').innerHTML = `<div class="msg">Couldn't load history.</div>`;
   }
+}
+
+
+const STATUSES = ['Active', 'Completed', 'Racked'];
+const TANK_FLAGS = ['', 'Cleaning', 'Maintenance', 'Out of use'];
+function opts(list, cur) {
+  const all = cur && !list.includes(cur) ? [...list, cur] : list;
+  return all.map(v => `<option value="${esc(v)}" ${v === (cur || '') ? 'selected' : ''}>${esc(v || '—')}</option>`).join('');
+}
+
+async function showEdit(t) {
+  let b = t.batches[0];
+  if (b) { try { const d = await api('/api/tank/' + encodeURIComponent(t.id)); b = d.batches.find(x => x.id === b.id) || b; } catch {} }
+  const empty = !b;
+  const v = k => esc(b?.[k] ?? '');
+  const suggested = `${t.id}-${new Date().getFullYear()}`;
+  sheet.innerHTML = sheetHeader(t) + `<div class="lbl">✎ Edit ${esc(t.id)}</div>
+    <form class="form" id="editform" autocomplete="off">
+      <h5>What's in it</h5>
+      ${empty ? `<div class="hint">Empty. Fill in a volume to set what's in it by hand.</div>` : ''}
+      <div class="row2">
+        <label>Batch code<input id="e-code" value="${empty ? esc(suggested) : v('code')}"></label>
+        <label>Volume<div class="amt"><input id="e-vol" type="number" inputmode="decimal" step="any" min="0" max="${t.capacity_l}" value="${empty ? '' : Math.round(b.volume_l * 100) / 100}"><span>L</span></div></label>
+      </div>
+      <div class="row2">
+        <label>Variety / description<input id="e-variety" value="${v('variety')}"></label>
+        <label>Status<select id="e-status">${opts(['', ...STATUSES], b?.ferm_status || (empty ? 'Active' : ''))}</select></label>
+      </div>
+      <div class="row3">
+        <label>Filled<input id="e-created" type="date" value="${v('created_date')}"></label>
+        <label>Ferm. start<input id="e-fstart" type="date" value="${v('ferm_start')}"></label>
+        <label>Ferm. end<input id="e-fend" type="date" value="${v('ferm_end')}"></label>
+      </div>
+      <div class="row2">
+        <label>Initial SG<input id="e-isg" type="number" inputmode="decimal" step="any" value="${v('initial_sg')}"></label>
+        <label>Current SG<input id="e-csg" type="number" inputmode="decimal" step="any" value="${v('current_sg')}"></label>
+      </div>
+      <div class="row2">
+        <label>pH<input id="e-ph" type="number" inputmode="decimal" step="any" value="${v('ph')}"></label>
+        <label>Acidity g/L<input id="e-acid" type="number" inputmode="decimal" step="any" value="${v('acidity_gl')}"></label>
+      </div>
+      <label>Batch notes<textarea id="e-bnotes">${v('notes')}</textarea></label>
+      <label>Observations<textarea id="e-obs">${v('observations')}</textarea></label>
+      <h5>The tank</h5>
+      <div class="row3">
+        <label>Location<input id="e-loc" value="${esc(t.location || '')}"></label>
+        <label>Flag<select id="e-flag">${opts(TANK_FLAGS, t.status || '')}</select></label>
+        <label>Last cleaned<input id="e-clean" type="date" value="${esc(t.last_cleaned || '')}"></label>
+      </div>
+      <label>Tank notes<textarea id="e-tnotes">${esc(t.notes || '')}</textarea></label>
+      <div class="hint" id="e-hint"></div>
+      <div class="actions"><button type="button" id="back">Cancel</button><button class="go" id="save">Save</button></div>
+    </form>`;
+  sheet.querySelector('.close').onclick = closeSheet;
+  sheet.scrollTop = 0;
+  const $ = id => document.getElementById(id), hint = $('e-hint'), save = $('save');
+  $('back').onclick = () => openTank(t.id);
+  const check = () => {
+    const vol = parseFloat($('e-vol').value);
+    let msg = '', badv = false;
+    if (vol > t.capacity_l) { msg = `${t.id} only holds ${L(t.capacity_l)} L`; badv = true; }
+    else if (!empty && !isNaN(vol) && Math.abs(vol - b.volume_l) > 0.001)
+      msg = `Volume will be corrected ${L(b.volume_l)} → ${L(vol)} L (logged in history)` + (vol === 0 ? ' — the tank will show as empty' : '');
+    hint.textContent = msg; hint.classList.toggle('bad', badv); save.disabled = badv;
+  };
+  $('e-vol').oninput = check; check();
+
+  $('editform').onsubmit = async e => {
+    e.preventDefault(); save.disabled = true; save.textContent = 'Saving…';
+    const volRaw = $('e-vol').value;
+    const body = { tank: { location: $('e-loc').value, status: $('e-flag').value, last_cleaned: $('e-clean').value, notes: $('e-tnotes').value } };
+    if (!empty || volRaw !== '') body.batch = {
+      id: b?.id, code: $('e-code').value, volume_l: volRaw === '' ? 0 : volRaw, variety: $('e-variety').value,
+      ferm_status: $('e-status').value, created_date: $('e-created').value, ferm_start: $('e-fstart').value, ferm_end: $('e-fend').value,
+      initial_sg: $('e-isg').value, current_sg: $('e-csg').value, ph: $('e-ph').value, acidity_gl: $('e-acid').value,
+      notes: $('e-bnotes').value, observations: $('e-obs').value,
+    };
+    try {
+      await api(`/api/tank/${encodeURIComponent(t.id)}/edit`, body);
+      yard = await api('/api/yard'); render();
+      toast(`${t.id} saved`); openTank(t.id);
+    } catch (err) {
+      if (err instanceof Locked) { closeSheet(); return showLock(true); }
+      hint.textContent = err.message; hint.classList.add('bad'); save.disabled = false; save.textContent = 'Save';
+    }
+  };
 }
 
 function showTypes(t) {
