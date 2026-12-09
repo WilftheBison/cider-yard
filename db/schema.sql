@@ -51,3 +51,6 @@ CREATE VIEW IF NOT EXISTS batch_volumes AS
   SELECT b.*, COALESCE(SUM(m.volume_l),0) AS volume_l
   FROM batches b LEFT JOIN movements m ON m.batch_id = b.id
   GROUP BY b.id;
+
+-- App settings. yard_key_sha256 = SHA-256 of the device key (set directly in D1, never committed in plain text)
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);

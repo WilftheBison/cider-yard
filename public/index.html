@@ -87,6 +87,7 @@
     transform: translateY(105%); transition: transform .25s ease; max-width: 760px; margin: 0 auto;
     box-shadow: 0 -10px 40px rgba(0,0,0,.15); }
   .sheet.open { transform: none; }
+  .sheet:not(.open) { box-shadow: none; visibility: hidden; transition: transform .25s ease, visibility 0s .25s; }
   .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 12px; }
   .sheet h3 { font: 700 26px/1 var(--round); margin: 0; }
   .sheet .sub { color: var(--muted); margin: 4px 0 14px; }
@@ -104,6 +105,14 @@
   .mv { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
   .mv b { font-variant-numeric: tabular-nums; }
   .mv .in { color: #3d7a3a; } .mv .out { color: var(--warn); }
+  .lock { max-width: 360px; margin: 12vh auto; text-align: center; }
+  .lock h2 { font: 700 22px var(--round); margin: 0 0 6px; }
+  .lock p { color: var(--muted); margin: 0 0 18px; }
+  .lock input { width: 100%; font-size: 18px; padding: 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); text-align: center; color: var(--ink); }
+  .lock button { margin-top: 12px; width: 100%; font: 700 17px var(--round); padding: 14px; border: 0; border-radius: 12px;
+    background: var(--ink); color: var(--paper); }
+  .lock .err { color: var(--warn); margin-top: 10px; min-height: 1.2em; }
   .msg { padding: 40px 0; text-align: center; color: var(--muted); }
 </style>
 </head>
@@ -138,14 +147,32 @@ const L = n => Math.round(n).toLocaleString('en-GB');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 let yard = [], filter = 'all';
+const getKey = () => { try { return localStorage.getItem('yardKey') || ''; } catch { return ''; } };
+const setKey = k => { try { localStorage.setItem('yardKey', k); } catch {} };
+class Locked extends Error {}
+async function api(path) {
+  const r = await fetch(path, { headers: { 'X-Yard-Key': getKey() } });
+  if (r.status === 401) throw new Locked();
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+function showLock(wrong) {
+  document.getElementById('total').textContent = '';
+  document.getElementById('yard').innerHTML = `<form class="lock" id="lock">
+    <h2>Unlock the yard</h2><p>Enter your yard key. You'll only need to do this once on this device.</p>
+    <input id="key" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="yard key">
+    <button>Unlock</button><div class="err">${wrong ? 'That key didn\'t work — try again.' : ''}</div></form>`;
+  const f = document.getElementById('lock');
+  f.onsubmit = e => { e.preventDefault(); setKey(document.getElementById('key').value.trim().toLowerCase()); load(); };
+  document.getElementById('key').focus();
+}
 
 async function load() {
   try {
-    const r = await fetch('/api/yard');
-    if (!r.ok) throw new Error(r.status);
-    yard = await r.json();
+    yard = await api('/api/yard');
     render();
   } catch (e) {
+    if (e instanceof Locked) return showLock(!!getKey());
     document.getElementById('yard').innerHTML = `<div class="msg">Couldn't load the yard (${esc(e.message)}). Check your connection and tap Refresh.</div>`;
   }
 }
@@ -211,7 +238,7 @@ async function openTank(id) {
   sheet.querySelector('.close').onclick = closeSheet;
 
   try {
-    const d = await (await fetch('/api/tank/' + encodeURIComponent(id))).json();
+    const d = await api('/api/tank/' + encodeURIComponent(id));
     const parentsOf = id => d.parents.filter(p => p.child_id === id);
     const batchCards = d.batches.map(b => {
       const ps = parentsOf(b.id);
